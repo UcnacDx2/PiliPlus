@@ -112,7 +112,7 @@ abstract final class BilibiliAnchorDetector {
   /// menu, a caption box — measures well under a fifth (BV1RRx16pErH scored
   /// 11%), while every real mark measures a quarter or more. The score alone
   /// cannot separate them: a faint real mark scored 0.63 while the game menu
-  /// scored 0.67.
+  /// scored 0.67. The nickname scan below reuses the same floor.
   static const _inkWhiteness = 140;
   static const _minimumInk = 134;
 
@@ -344,6 +344,12 @@ abstract final class BilibiliAnchorDetector {
   /// must extend left over text of varying width. Text rows are separated from
   /// the background rows just above and below the mark, which keeps a textured
   /// or bright background from extending the region across the frame.
+  ///
+  /// Only white ink counts on either side: the nickname is drawn in the same
+  /// white as the mark, so a colourful scene patch — foliage, a door frame —
+  /// must not extend the region even when its edges are as strong as a glyph's
+  /// (BV1pU1XznENc scanned to the width limit over a dense leaf background and
+  /// smeared a third of the band for nothing).
   static double _nicknameStart(_FrameAnalysis analysis, int ax, int ay) {
     final width = analysis.width;
     final height = analysis.height;
@@ -354,6 +360,7 @@ abstract final class BilibiliAnchorDetector {
 
     final anchorEdges = <double>[];
     final gradient = analysis.gradient;
+    final whiteness = analysis.whiteness;
     for (var ty = 0; ty < _templateHeight; ty++) {
       for (var tx = 0; tx < _templateWidth; tx++) {
         if (_template[ty * _templateWidth + tx] == 0) continue;
@@ -380,11 +387,17 @@ abstract final class BilibiliAnchorDetector {
     for (var x = ax - 1; x >= limit; x--) {
       var textEdges = 0;
       for (var y = textTop; y <= textBottom; y++) {
-        if (gradient[y * width + x] >= threshold) textEdges++;
+        final index = y * width + x;
+        if (gradient[index] < threshold) continue;
+        if (whiteness != null && whiteness[index] < _inkWhiteness) continue;
+        textEdges++;
       }
       var backgroundEdges = 0;
       for (final y in backgroundRows) {
-        if (gradient[y * width + x] >= threshold) backgroundEdges++;
+        final index = y * width + x;
+        if (gradient[index] < threshold) continue;
+        if (whiteness != null && whiteness[index] < _inkWhiteness) continue;
+        backgroundEdges++;
       }
       final text = textEdges / textRows;
       final background = backgroundRows.isEmpty

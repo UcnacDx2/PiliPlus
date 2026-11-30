@@ -103,6 +103,57 @@ void main() {
     expect(anchor!.corner, WatermarkCorner.topRight);
   });
 
+  test('a coloured patch left of the nickname does not extend the region', () {
+    // BV1pU1XznENc: the nickname sits on a dense leaf background whose edges
+    // are as strong as a glyph's, so the leftward scan never found a gap and
+    // ran to the width limit, smearing a third of the band for nothing.
+    const width = 480;
+    const height = 270;
+    final pixels = Uint8List(width * height)..fillRange(0, width * height, 96);
+    _drawLogo(pixels, width, 383, 8, 428, 26);
+    _drawBilibiliTemplate(pixels, width, 435, 8);
+    final whiteness = Uint8List(width * height)..fillRange(0, width * height, 30);
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        if (pixels[y * width + x] != 96) whiteness[y * width + x] = 230;
+      }
+    }
+
+    BilibiliAnchor? detect(int patchWhiteness) {
+      final luma = Uint8List.fromList(pixels);
+      final ink = Uint8List.fromList(whiteness);
+      // A saturated colour patch — foliage, a door frame — with luma edges as
+      // strong as the nickname's, just left of it.
+      for (var y = 8; y < 26; y++) {
+        for (var x = 300; x < 370; x++) {
+          final on = ((x - 300) ~/ 5 + (y - 8) ~/ 6).isEven;
+          luma[y * width + x] = on ? 18 : 224;
+          ink[y * width + x] = patchWhiteness;
+        }
+      }
+      return BilibiliAnchorDetector.detectInFramesSync([
+        WatermarkFrame(
+          width: width,
+          height: height,
+          luma: luma,
+          whiteness: ink,
+        ),
+      ]);
+    }
+
+    final coloured = detect(40);
+    expect(coloured, isNotNull);
+    expect(coloured!.corner, WatermarkCorner.topRight);
+    // The nickname starts at 383; the patch at 300 must stay outside.
+    expect(coloured.region.left, greaterThan(370 / width));
+
+    // The same patch drawn in white ink is text as far as the scan can tell,
+    // so the region does reach it.
+    final white = detect(230);
+    expect(white, isNotNull);
+    expect(white!.region.left, lessThan(300 / width));
+  });
+
   test('independent detectors merge substantially overlapping regions', () {    final regions = WatermarkDetector.mergeRegions(const [
       WatermarkRegion(
         left: 0.01,
